@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="page-section" x-data="duelApp()">
+  <h2 class="mono">Duel</h2>
+
+  {% if friends %}
+  <div class="duel-select">
+    <label for="friend-select">Choisis un ami :</label>
+    <select id="friend-select" class="input" x-model="selectedFriend" @change="loadDuel()">
+      <option value="">— Sélectionner —</option>
+      {% for friend in friends %}
+      <option value="{{ friend.id }}">{{ friend.name }} (@{{ friend.strava_username }})</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <template x-if="loaded">
+    <div>
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-label">Ton meilleur niveau</span>
+          <span class="stat-value mono" x-text="meStats.bestLevel">–</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Son meilleur niveau</span>
+          <span class="stat-value mono" x-text="friendStats.bestLevel">–</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Tes activités</span>
+          <span class="stat-value mono" x-text="meStats.count">–</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Ses activités</span>
+          <span class="stat-value mono" x-text="friendStats.count">–</span>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <button class="btn btn-sm" :class="filter === 'all' && 'btn-active'" @click="setFilter('all')">Tout</button>
+        <button class="btn btn-sm" :class="filter === '12m' && 'btn-active'" @click="setFilter('12m')">12 mois</button>
+        <button class="btn btn-sm" :class="filter === '6m' && 'btn-active'" @click="setFilter('6m')">6 mois</button>
+        <button class="btn btn-sm" :class="filter === '3m' && 'btn-active'" @click="setFilter('3m')">3 mois</button>
+      </div>
+
+      <div class="chart-container" @mouseleave="tooltip = null">
+        <canvas id="duelChart" @click="onChartClick($event)"></canvas>
+        <div class="chart-tooltip" x-show="tooltip" x-cloak
+             :style="tooltip && `left:${tooltip.x}px; top:${tooltip.y}px`">
+          <div class="tooltip-name" x-text="tooltip?.name"></div>
+          <div><span class="tooltip-label">Date</span> <span class="mono" x-text="tooltip?.date"></span></div>
+          <div><span class="tooltip-label">Distance</span> <span class="mono" x-text="tooltip?.distance"></span></div>
+          <div><span class="tooltip-label">Durée</span> <span class="mono" x-text="tooltip?.duration"></span></div>
+          <div><span class="tooltip-label">Allure</span> <span class="mono" x-text="tooltip?.pace"></span></div>
+          <div><span class="tooltip-label">Niveau</span> <span class="mono" x-text="tooltip?.level"></span></div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  {% else %}
+  <p class="empty-state">Ajoute des amis pour lancer un duel.</p>
+  {% endif %}
+</section>
+
+<script>
+function cutoffDate(filter) {
+  if (filter === 'all') return null;
+  const months = { '12m': 12, '6m': 6, '3m': 3 };
+  const d = new Date();
+  d.setMonth(d.getMonth() - (months[filter] || 12));
+  return d;
+}
+
+function fmtDuration(s) {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
+  return h > 0
+    ? `${h}h${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`
+    : `${m}:${String(sec).padStart(2,'0')}`;
+}
+
+function fmtPace(distM, timeS) {
+  const paceS = timeS / (distM / 1000);
+  const m = Math.floor(paceS / 60);
+  const s = Math.floor(paceS % 60);
+  return `${m}:${String(s).padStart(2,'0')} /km`;
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+}
+
+function duelApp() {
+  return {
+    selectedFriend: '',
+    loaded: false,
+    chart: null,
+    rawData: null,
+    filteredAll: [],
+    filter: 'all',
+    tooltip: null,
+    meStats: { bestLevel: '–', count: 0 },
+    friendStats: { bestLevel: '–', count: 0 },
+
+    async loadDuel() {
+      if (!this.selectedFriend) { this.loaded = false; return; }
+      const resp = await fetch(`/api/duel/${this.selectedFriend}`);
+      if (!resp.ok) return;
+      this.rawData = await resp.json();
+      this.loaded = true;
+      await this.$nextTick();
+      this.render();
+    },
+
+    setFilter(f) {
+      this.filter = f;
+      this.tooltip = null;
+      this.render();
+    },
+
+    onChartClick(e) {
+      if (!this.chart || !this.filteredAll.length) return;
+      const rect = e.target.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+
+      let closest = null;
+      let minDist = Infinity;
+      for (const p of this.filteredAll) {
+        const px = this.chart.scales.x.getPixelForValue(new Date(p.date));
+        const py = this.chart.scales.y.getPixelForValue(p.level);
+        const d = (px - clickX) ** 2 + (py - clickY) ** 2;
+        if (d < minDist) { minDist = d; closest = p; }
+      }
+      if (!closest) return;
+
+      const px = this.chart.scales.x.getPixelForValue(new Date(closest.date));
+      const py = this.chart.scales.y.getPixelForValue(closest.level);
+
+      this.tooltip = {
+        x: Math.round(px),
+        y: Math.round(py) - 10,
+        name: closest.name || '',
+        date: fmtDate(closest.date),
+        distance: (closest.distance / 1000).toFixed(1) + ' km',
+        duration: fmtDuration(closest.time),
+        pace: fmtPace(closest.distance, closest.time),
+        level: closest.level.toFixed(1),
+      };
+    },
+
+    render() {
+      if (!this.rawData) return;
+
+      const cutoff = cutoffDate(this.filter);
+      const me = this.rawData.me;
+      const fr = this.rawData.friend;
+
+      const meAll = cutoff ? me.all_points.filter(p => new Date(p.date) >= cutoff) : me.all_points;
+      const frAll = cutoff ? fr.all_points.filter(p => new Date(p.date) >= cutoff) : fr.all_points;
+      const mePbRaw = cutoff ? me.pb_points.filter(p => new Date(p.date) >= cutoff) : me.pb_points;
+      const frPbRaw = cutoff ? fr.pb_points.filter(p => new Date(p.date) >= cutoff) : fr.pb_points;
+      this.filteredAll = [...meAll, ...frAll];
+
+      const inRangeMe = meAll.filter(p => p.in_range);
+      const inRangeFr = frAll.filter(p => p.in_range);
+      this.meStats.bestLevel = inRangeMe.length ? Math.max(...inRangeMe.map(p => p.level)).toFixed(1) : '–';
+      this.meStats.count = meAll.length;
+      this.friendStats.bestLevel = inRangeFr.length ? Math.max(...inRangeFr.map(p => p.level)).toFixed(1) : '–';
+      this.friendStats.count = frAll.length;
+
+      const mePb = mePbRaw.map(p => ({ x: new Date(p.date), y: p.level }));
+      const frPb = frPbRaw.map(p => ({ x: new Date(p.date), y: p.level }));
+      const wrLevel = me.wr_10k_level;
+
+      const allDates = [...meAll, ...frAll].map(p => new Date(p.date));
+      allDates.sort((a, b) => a - b);
+      const dateMin = allDates.length ? allDates[0] : undefined;
+      const dateMax = allDates.length ? allDates[allDates.length - 1] : undefined;
+
+      function extLines(pts, dMin, dMax, color) {
+        const left = (pts.length && dMin && pts[0].x > dMin)
+          ? [{ x: dMin, y: pts[0].y }, { x: pts[0].x, y: pts[0].y }] : [];
+        const right = (pts.length && dMax && pts[pts.length - 1].x < dMax)
+          ? [{ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y }, { x: dMax, y: pts[pts.length - 1].y }] : [];
+        return [
+          { label: '_ext', data: left, borderColor: color, borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0 },
+          { label: '_ext', data: right, borderColor: color, borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0 },
+        ];
+      }
+
+      if (this.chart) {
+        this.chart.destroy();
+        this.chart = null;
+      }
+
+      const ctx = document.getElementById('duelChart').getContext('2d');
+      this.chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          datasets: [
+            {
+              label: 'Ma progression',
+              data: mePb,
+              borderColor: '#3b82f6',
+              pointBackgroundColor: '#3b82f6',
+              backgroundColor: 'transparent',
+              borderWidth: 2,
+              pointRadius: 4,
+              pointStyle: 'rect',
+              tension: 0,
+            },
+            ...extLines(mePb, dateMin, dateMax, '#3b82f6'),
+            {
+              label: 'Ami',
+              data: frPb,
+              borderColor: '#f97316',
+              pointBackgroundColor: '#f97316',
+              backgroundColor: 'transparent',
+              borderWidth: 2,
+              pointRadius: 4,
+              pointStyle: 'rect',
+              tension: 0,
+            },
+            ...extLines(frPb, dateMin, dateMax, '#f97316'),
+          ],
+        },
+        options: {
+          animation: false,
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              labels: { filter: (item) => !item.text.startsWith('_') },
+            },
+            tooltip: { enabled: false },
+            annotation: {
+              annotations: {
+                wrLine: {
+                  type: 'line',
+                  yMin: wrLevel,
+                  yMax: wrLevel,
+                  borderColor: '#ef4444',
+                  borderDash: [6, 4],
+                  borderWidth: 1.5,
+                  label: {
+                    display: true,
+                    content: 'record du monde',
+                    position: 'start',
+                    backgroundColor: 'transparent',
+                    color: '#ef4444',
+                    font: { size: 11, family: "'IBM Plex Mono', monospace" },
+                    padding: 4,
+                    yAdjust: 0,
+                  },
+                },
+              },
+            },
+          },
+          scales: {
+            x: { type: 'time', time: { unit: 'month', tooltipFormat: 'dd/MM/yyyy' }, title: { display: true, text: 'Date' } },
+            y: { title: { display: true, text: 'Niveau' } },
+          },
+        },
+      });
+    },
+  };
+}
+</script>
+
+{% endblock %}

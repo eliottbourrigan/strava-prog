@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="page-section">
+  <h2 class="mono">Amis</h2>
+  <p class="my-username">Ton identifiant :
+    <span class="mono">{% if user.strava_username %}@{{ user.strava_username }}{% else %}{{ user.name }}{% endif %}</span>
+  </p>
+
+  <form method="post" action="/friends/search" class="search-form">
+    <input type="text" name="q" placeholder="Rechercher par nom ou @username"
+           value="{{ search_query if search_query is defined else '' }}" required class="input">
+    <button type="submit" class="btn btn-primary btn-sm">Rechercher</button>
+  </form>
+
+  {% if message is defined and message %}
+  <p class="message">{{ message }}</p>
+  {% endif %}
+
+  {% if search_results is defined and search_results %}
+  <div class="search-results">
+    <h3 class="mono subsection-title">Résultats</h3>
+    <ul class="friends-list">
+      {% for result in search_results %}
+      <li class="friend-card">
+        <span class="avatar">{{ result.name[0]|upper }}</span>
+        <div class="friend-info">
+          <span class="mono">{{ result.name }}</span>
+          {% if result.strava_username %}
+          <span class="friend-username">@{{ result.strava_username }}</span>
+          {% endif %}
+        </div>
+        {% if result.id in already_following %}
+        <span class="already-following mono">Suivi</span>
+        {% else %}
+        <form method="post" action="/friends/follow/{{ result.id }}" class="inline-form">
+          <button type="submit" class="btn btn-primary btn-sm">Suivre</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <h3 class="mono subsection-title">Mes abonnements</h3>
+  {% if friends %}
+  <ul class="friends-list">
+    {% for friend in friends %}
+    <li class="friend-card">
+      <span class="avatar">{{ friend.name[0]|upper }}</span>
+      <div class="friend-info">
+        <span class="mono">{{ friend.name }}</span>
+        {% if friend.strava_username %}
+        <span class="friend-username">@{{ friend.strava_username }}</span>
+        {% endif %}
+      </div>
+      <form method="post" action="/friends/remove/{{ friend.id }}" class="inline-form">
+        <button type="submit" class="btn btn-sm btn-danger">Ne plus suivre</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-state">Tu ne suis personne pour le moment.</p>
+  {% endif %}
+</section>
+
+{% endblock %}

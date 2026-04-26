@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% if not user %}
+<section class="hero">
+  <h1 class="mono">Visualise ta progression</h1>
+  <p>Connecte-toi avec Strava pour voir ton niveau de course estimé au fil du temps.</p>
+  <a href="/auth/strava" class="btn btn-primary">Se connecter avec Strava</a>
+</section>
+
+{% else %}
+<section class="page-section" x-data="progressionChart()" x-init="load()">
+  <div class="section-header">
+    <h2 class="mono">Ma progression</h2>
+    <button class="btn btn-sm" hx-post="/api/sync" hx-swap="none" hx-on::after-request="window.location.reload()">
+      Synchroniser
+    </button>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-card">
+      <span class="stat-value mono" x-text="stats.totalActivities">–</span>
+      <span class="stat-label">activités</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value mono" x-text="stats.bestLevel">–</span>
+      <span class="stat-label">meilleur niveau</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value mono" x-text="stats.lastActivity">–</span>
+      <span class="stat-label">dernière activité</span>
+    </div>
+  </div>
+
+  <div class="filter-row">
+    <button class="btn btn-sm" :class="filter === 'all' && 'btn-active'" @click="setFilter('all')">Tout</button>
+    <button class="btn btn-sm" :class="filter === '12m' && 'btn-active'" @click="setFilter('12m')">12 mois</button>
+    <button class="btn btn-sm" :class="filter === '6m' && 'btn-active'" @click="setFilter('6m')">6 mois</button>
+    <button class="btn btn-sm" :class="filter === '3m' && 'btn-active'" @click="setFilter('3m')">3 mois</button>
+  </div>
+
+  <div class="chart-container" @mouseleave="tooltip = null">
+    <canvas id="progressionChart" @click="onChartClick($event)"></canvas>
+    <div class="chart-tooltip" x-show="tooltip" x-cloak
+         :style="tooltip && `left:${tooltip.x}px; top:${tooltip.y}px`">
+      <div class="tooltip-name" x-text="tooltip?.name"></div>
+      <div><span class="tooltip-label">Date</span> <span class="mono" x-text="tooltip?.date"></span></div>
+      <div><span class="tooltip-label">Distance</span> <span class="mono" x-text="tooltip?.distance"></span></div>
+      <div><span class="tooltip-label">Durée</span> <span class="mono" x-text="tooltip?.duration"></span></div>
+      <div><span class="tooltip-label">Allure</span> <span class="mono" x-text="tooltip?.pace"></span></div>
+      <div><span class="tooltip-label">Niveau</span> <span class="mono" x-text="tooltip?.level"></span></div>
+    </div>
+  </div>
+
+  <p class="chart-legend">
+    <span class="legend-dot legend-valid"></span> Activités 5–30 km
+    <span class="legend-dot legend-grey"></span> Hors plage
+    <span class="legend-line"></span> Progression (PB)
+    <span class="legend-line legend-wr"></span> Record du monde 10 km
+  </p>
+</section>
+
+<script>
+function cutoffDate(filter) {
+  if (filter === 'all') return null;
+  const months = { '12m': 12, '6m': 6, '3m': 3 };
+  const d = new Date();
+  d.setMonth(d.getMonth() - (months[filter] || 12));
+  return d;
+}
+
+function fmtDuration(s) {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
+  return h > 0
+    ? `${h}h${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`
+    : `${m}:${String(sec).padStart(2,'0')}`;
+}
+
+function fmtPace(distM, timeS) {
+  const paceS = timeS / (distM / 1000);
+  const m = Math.floor(paceS / 60);
+  const s = Math.floor(paceS % 60);
+  return `${m}:${String(s).padStart(2,'0')} /km`;
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+}
+
+function progressionChart() {
+  return {
+    chart: null,
+    rawData: null,
+    filteredAll: [],
+    filter: 'all',
+    tooltip: null,
+    stats: { totalActivities: '–', bestLevel: '–', lastActivity: '–' },
+
+    async load() {
+      const resp = await fetch('/api/me/progression');
+      if (!resp.ok) return;
+      this.rawData = await resp.json();
+      this.render();
+    },
+
+    setFilter(f) {
+      this.filter = f;
+      this.tooltip = null;
+      this.render();
+    },
+
+    onChartClick(e) {
+      if (!this.chart || !this.filteredAll.length) return;
+      const rect = e.target.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+
+      let closest = null;
+      let minDist = Infinity;
+      for (const p of this.filteredAll) {
+        const px = this.chart.scales.x.getPixelForValue(new Date(p.date));
+        const py = this.chart.scales.y.getPixelForValue(p.level);
+        const d = (px - clickX) ** 2 + (py - clickY) ** 2;
+        if (d < minDist) { minDist = d; closest = p; }
+      }
+      if (!closest) return;
+
+      const px = this.chart.scales.x.getPixelForValue(new Date(closest.date));
+      const py = this.chart.scales.y.getPixelForValue(closest.level);
+
+      this.tooltip = {
+        x: Math.round(px),
+        y: Math.round(py) - 10,
+        name: closest.name || '',
+        date: fmtDate(closest.date),
+        distance: (closest.distance / 1000).toFixed(1) + ' km',
+        duration: fmtDuration(closest.time),
+        pace: fmtPace(closest.distance, closest.time),
+        level: closest.level.toFixed(1),
+      };
+    },
+
+    render() {
+      const data = this.rawData;
+      if (!data) return;
+
+      const cutoff = cutoffDate(this.filter);
+      const all = cutoff ? data.all_points.filter(p => new Date(p.date) >= cutoff) : data.all_points;
+      const pb = cutoff ? data.pb_points.filter(p => new Date(p.date) >= cutoff) : data.pb_points;
+      const wrLevel = data.wr_10k_level;
+      this.filteredAll = all;
+
+      if (all.length > 0) {
+        const inRange = all.filter(p => p.in_range);
+        const best = inRange.length > 0 ? Math.max(...inRange.map(p => p.level)) : null;
+        this.stats.totalActivities = all.length;
+        this.stats.bestLevel = best !== null ? best.toFixed(1) : '–';
+        this.stats.lastActivity = all[all.length - 1].date.slice(0, 10);
+      } else {
+        this.stats = { totalActivities: 0, bestLevel: '–', lastActivity: '–' };
+      }
+
+      const validPts = all.filter(p => p.in_range).map(p => ({ x: new Date(p.date), y: p.level }));
+      const greyPts = all.filter(p => !p.in_range).map(p => ({ x: new Date(p.date), y: p.level }));
+      const pbPts = pb.map(p => ({ x: new Date(p.date), y: p.level }));
+
+      const dateMin = all.length ? new Date(all[0].date) : undefined;
+      const dateMax = all.length ? new Date(all[all.length - 1].date) : undefined;
+
+      const pbExtLeft = (pbPts.length && dateMin && pbPts[0].x > dateMin)
+        ? [{ x: dateMin, y: pbPts[0].y }, { x: pbPts[0].x, y: pbPts[0].y }] : [];
+      const pbExtRight = (pbPts.length && dateMax && pbPts[pbPts.length - 1].x < dateMax)
+        ? [{ x: pbPts[pbPts.length - 1].x, y: pbPts[pbPts.length - 1].y }, { x: dateMax, y: pbPts[pbPts.length - 1].y }] : [];
+
+      if (this.chart) {
+        this.chart.destroy();
+        this.chart = null;
+      }
+
+      const ctx = document.getElementById('progressionChart').getContext('2d');
+      this.chart = new Chart(ctx, {
+        type: 'scatter',
+        data: {
+          datasets: [
+            {
+              label: 'Activités (5–30 km)',
+              data: validPts,
+              backgroundColor: '#3b82f6',
+              pointRadius: 4,
+              pointStyle: 'rect',
+              order: 3,
+            },
+            {
+              label: 'Hors plage',
+              data: greyPts,
+              backgroundColor: '#9ca3af',
+              pointRadius: 3,
+              pointStyle: 'rect',
+              order: 4,
+            },
+            {
+              label: 'Progression (PB)',
+              data: pbPts,
+              type: 'line',
+              borderColor: '#f97316',
+              backgroundColor: 'transparent',
+              pointRadius: 5,
+              pointBackgroundColor: '#f97316',
+              pointStyle: 'rect',
+              borderWidth: 2,
+              tension: 0,
+              order: 2,
+            },
+            {
+              label: '_ext_left',
+              data: pbExtLeft,
+              type: 'line',
+              borderColor: '#f97316',
+              borderDash: [4, 4],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              order: 1,
+            },
+            {
+              label: '_ext_right',
+              data: pbExtRight,
+              type: 'line',
+              borderColor: '#f97316',
+              borderDash: [4, 4],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              order: 1,
+            },
+          ],
+        },
+        options: {
+          animation: false,
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              display: false,
+              labels: { filter: (item) => !item.text.startsWith('_') },
+            },
+            tooltip: { enabled: false },
+            annotation: {
+              annotations: {
+                wrLine: {
+                  type: 'line',
+                  yMin: wrLevel,
+                  yMax: wrLevel,
+                  borderColor: '#ef4444',
+                  borderDash: [6, 4],
+                  borderWidth: 1.5,
+                  label: {
+                    display: true,
+                    content: 'record du monde',
+                    position: 'start',
+                    backgroundColor: 'transparent',
+                    color: '#ef4444',
+                    font: { size: 11, family: "'IBM Plex Mono', monospace" },
+                    padding: 4,
+                    yAdjust: 0,
+                  },
+                },
+              },
+            },
+          },
+          scales: {
+            x: { type: 'time', time: { unit: 'month', tooltipFormat: 'dd/MM/yyyy' }, title: { display: true, text: 'Date' } },
+            y: { title: { display: true, text: 'Niveau' } },
+          },
+        },
+      });
+    },
+  };
+}
+</script>
+{% endif %}
+
+{% endblock %}

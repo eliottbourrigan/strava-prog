@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="page-section about-page">
+  <h2 class="mono">À propos</h2>
+
+  <div class="about-block">
+    <h3>Le concept</h3>
+    <p>
+      <strong>stravaprog</strong> est un outil minimaliste qui connecte ton compte Strava
+      pour visualiser ta progression en course à pied sur une échelle unique de 0 à 100.
+    </p>
+    <p>
+      L'idée : peu importe la distance de ta course (5 km, 10 km, semi…), on la ramène
+      à un temps équivalent sur 10 km grâce à la <strong>loi de Riegel</strong>, puis on
+      le compare au record du monde pour obtenir un <strong>niveau</strong>. Plus tu
+      progresses, plus ton niveau monte.
+    </p>
+  </div>
+
+  <div class="about-block">
+    <h3>La formule</h3>
+
+    <div class="formula-step">
+      <span class="step-number mono">1</span>
+      <div>
+        <p class="formula-title">Équivalent 10 km — loi de Riegel</p>
+        <p class="formula mono">T<sub>10k</sub> = T × (10 / D)<sup>1.06</sup></p>
+        <p class="formula-desc">
+          où <em>T</em> est ton temps en secondes et <em>D</em> la distance en km.
+          L'exposant 1.06 est le facteur classique de la course à pied : il traduit
+          le fait que le rythme ralentit naturellement sur les longues distances.
+        </p>
+      </div>
+    </div>
+
+    <div class="formula-step">
+      <span class="step-number mono">2</span>
+      <div>
+        <p class="formula-title">Calcul du niveau (0–100)</p>
+        <p class="formula mono">niveau = 100 × (T<sub>plancher</sub> − T<sub>10k</sub>) / (T<sub>plancher</sub> − T<sub>WR</sub>)</p>
+        <p class="formula-desc">
+          <em>T<sub>plancher</sub></em> = 3 h (10 800 s) → niveau 0<br>
+          <em>T<sub>WR</sub></em> = 26 min 11 s (record du monde 10 km, Joshua Cheptegei) → niveau 100
+        </p>
+        <p class="formula-desc">
+          C'est une fonction affine : chaque seconde gagnée sur ton équivalent 10 km
+          te rapporte le même nombre de points, ce qui rend la progression linéaire et lisible.
+        </p>
+      </div>
+    </div>
+
+    <div class="formula-step">
+      <span class="step-number mono">3</span>
+      <div>
+        <p class="formula-title">Courbe de progression</p>
+        <p class="formula-desc">
+          Seules les activités entre <strong>5 km</strong> et <strong>30 km</strong> comptent
+          pour la courbe de progression. Les points hors plage sont affichés en gris.
+          La courbe relie uniquement les records personnels successifs :
+          chaque nouveau point est strictement meilleur que le précédent.
+        </p>
+      </div>
+    </div>
+
+    <div class="formula-step">
+      <span class="step-number mono">4</span>
+      <div>
+        <p class="formula-title">Ligne du record du monde 10 km</p>
+        <p class="formula-desc">
+          La ligne horizontale rouge correspond au record du monde du 10 km
+          (Joshua Cheptegei, 26 min 11 s) — soit le niveau 100.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="about-block about-examples">
+    <h3>Quelques repères</h3>
+    <table class="about-table">
+      <thead>
+        <tr><th>Temps 10 km</th><th>Niveau</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="mono">3h00</td><td class="mono">0</td></tr>
+        <tr><td class="mono">1h00</td><td class="mono">≈ 78</td></tr>
+        <tr><td class="mono">50min</td><td class="mono">≈ 85</td></tr>
+        <tr><td class="mono">40min</td><td class="mono">≈ 91</td></tr>
+        <tr><td class="mono">35min</td><td class="mono">≈ 94</td></tr>
+        <tr><td class="mono">30min</td><td class="mono">≈ 97</td></tr>
+        <tr><td class="mono">26:11</td><td class="mono">100</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="about-footer">
+    <p>Built with 💖 by Eliott Bourrigan</p>
+  </div>
+</section>
+
+{% endblock %}

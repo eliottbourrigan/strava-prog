@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Strava Progression</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  <script src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.1.0/dist/chartjs-plugin-annotation.min.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <nav>
+        <a href="/" class="logo">strava<span class="accent">prog</span></a>
+        <div class="nav-links">
+          <a href="/" class="{% if tab == 'home' %}active{% endif %}">Accueil</a>
+          <a href="/friends" class="{% if tab == 'friends' %}active{% endif %}">Amis</a>
+          <a href="/duel" class="{% if tab == 'duel' %}active{% endif %}">Duel</a>
+          <a href="/about" class="{% if tab == 'about' %}active{% endif %}">À propos</a>
+        </div>
+        <div class="nav-auth">
+          {% if user %}
+            <span class="avatar avatar-sm">{{ user.name[0]|upper }}</span>
+            <span class="user-name">{{ user.name }}</span>
+            <a href="/auth/logout" class="btn btn-sm">Déconnexion</a>
+          {% else %}
+            <a href="/auth/strava" class="btn btn-primary btn-sm">Connexion Strava</a>
+          {% endif %}
+        </div>
+      </nav>
+    </header>
+
+    <main>
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+      <p class="mono">stravaprog — progression de course à pied</p>
+    </footer>
+  </div>
+</body>
+</html>
